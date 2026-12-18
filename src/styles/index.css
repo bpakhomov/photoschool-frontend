@@ -1,0 +1,10 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root { height: 100%; }
+body {
+  @apply text-slate-800 antialiased;
+  background: radial-gradient(circle at top left, #ede9fe 0%, #fdf2f8 35%, #eff6ff 70%, #f8fafc 100%);
+  background-attachment: fixed;
+}
