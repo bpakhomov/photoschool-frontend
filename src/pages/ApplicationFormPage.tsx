@@ -1,22 +1,20 @@
 ﻿import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { applicationsApi } from '../api/applications';
-import type { ApplicationInput, ApiBranch, ApplicationStatus } from '../types/application';
-import {
-  AGE_GROUPS,
-  AGES,
-  AGE_LIMITS,
-  branchByName,
-  branchDisplayName,
-  groupCode,
-  parseAgeGroupCode,
-} from '../utils/constants';
-import type { AgeGroupKey } from '../utils/constants';
+import { ageGroupsApi } from '../api/ageGroups';
+import { branchesApi } from '../api/branches';
+import type {
+  ApiAgeGroup,
+  ApiBranch,
+  ApplicationInput,
+  ApplicationStatus,
+} from '../types/application';
+import { AGES } from '../utils/constants';
 import { CalendarIcon, TrashIcon } from '../components/Icons';
 
 const emptyForm = {
   branchId: 0,
-  ageGroupKey: 'middle' as AgeGroupKey,
+  ageGroupId: 0,
   childName: '',
   parentName: '',
   parentPhone: '',
@@ -26,36 +24,62 @@ const emptyForm = {
   status: 'new' as ApplicationStatus,
 };
 
+function computePreviewCode(
+  branch: ApiBranch | undefined,
+  ageGroup: ApiAgeGroup | undefined,
+  trialDate: string,
+): string {
+  if (!branch || !ageGroup) return '';
+  const year = trialDate ? Number(trialDate.slice(0, 4)) : new Date().getFullYear();
+  if (!Number.isFinite(year) || year <= 0) return '';
+  return `${branch.code}.${ageGroup.code}.${String(year % 100).padStart(2, '0')}`;
+}
+
 export default function ApplicationFormPage({ mode }: { mode: 'create' | 'edit' }) {
   const { id } = useParams();
   const nav = useNavigate();
-  
+
   const [branches, setBranches] = useState<ApiBranch[]>([]);
+  const [ageGroups, setAgeGroups] = useState<ApiAgeGroup[]>([]);
   const [form, setForm] = useState(emptyForm);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    applicationsApi.listBranches().then(list => {
-      setBranches(list);
-      setForm(f => ({ ...f, branchId: f.branchId || list[0]?.id || 0 }));
-    }).catch(() => {});
+    const activeOnly = mode === 'create';
+    Promise.all([branchesApi.list(activeOnly), ageGroupsApi.list(activeOnly)])
+      .then(([branchList, groupList]) => {
+        setBranches(branchList);
+        setAgeGroups(groupList);
+        if (mode === 'create') {
+          setForm(f => ({
+            ...f,
+            branchId: f.branchId || branchList[0]?.id || 0,
+            ageGroupId: f.ageGroupId || groupList[0]?.id || 0,
+          }));
+        }
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Ошибка загрузки справочников'));
 
     if (mode === 'edit' && id) {
-      applicationsApi.get(Number(id)).then(app => {
-                setForm({
-          branchId: app.branchId,
-          ageGroupKey: parseAgeGroupCode(app.ageGroup) || 'middle',
-          childName: app.childName,
-          parentName: app.parentName,
-          parentPhone: app.parentPhone,
-          childAge: app.childAge,
-          trialDate: app.trialDate || '',
-          comment: app.comment,
-          status: app.status,
-        });
-      }).finally(() => setLoading(false));
+      applicationsApi
+        .get(Number(id))
+        .then(app => {
+          setForm({
+            branchId: app.branchId,
+            ageGroupId: app.ageGroupId || 0,
+            childName: app.childName,
+            parentName: app.parentName,
+            parentPhone: app.parentPhone,
+            childAge: app.childAge,
+            trialDate: app.trialDate || '',
+            comment: app.comment,
+            status: app.status,
+          });
+        })
+        .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Ошибка загрузки заявки'))
+        .finally(() => setLoading(false));
     } else {
       setLoading(false);
     }
@@ -65,12 +89,14 @@ export default function ApplicationFormPage({ mode }: { mode: 'create' | 'edit' 
     setForm(f => ({ ...f, [k]: v }));
 
   const onAgeChange = (age: number) => {
-    setForm(f => {
-      const next = { ...f, childAge: age };
-      if (age >= AGE_LIMITS.middle.min && age <= AGE_LIMITS.middle.max) next.ageGroupKey = 'middle';
-      else if (age >= AGE_LIMITS.senior.min && age <= AGE_LIMITS.senior.max) next.ageGroupKey = 'senior';
-      return next;
-    });
+    const matched = ageGroups.find(
+      g => g.minAge !== null && g.maxAge !== null && age >= g.minAge && age <= g.maxAge,
+    );
+    setForm(f => ({
+      ...f,
+      childAge: age,
+      ageGroupId: matched ? matched.id : f.ageGroupId,
+    }));
   };
 
   const normalizePhone = (raw: string) => {
@@ -82,12 +108,12 @@ export default function ApplicationFormPage({ mode }: { mode: 'create' | 'edit' 
   };
 
   const currentBranch = branches.find(b => b.id === form.branchId);
-  const currentInfo = currentBranch ? branchByName(currentBranch.name) : undefined;
-  const currentCode = currentInfo ? groupCode(currentInfo.key, form.ageGroupKey) : '';
+  const currentAgeGroup = ageGroups.find(g => g.id === form.ageGroupId);
+  const previewCode = computePreviewCode(currentBranch, currentAgeGroup, form.trialDate);
 
   const validate = (): string | null => {
     if (!form.branchId) return 'Выберите филиал';
-    if (!currentCode) return 'Не удалось определить код возрастной группы';
+    if (!form.ageGroupId) return 'Выберите возрастную группу';
     if (!form.parentPhone || !/^8\d{10}$/.test(form.parentPhone)) return 'Телефон родителя должен быть в формате 89000000000';
     if (!form.childAge || form.childAge < 7 || form.childAge > 18) return 'Возраст ученика от 7 до 18 лет';
     if (!form.parentName.trim()) return 'Укажите имя родителя';
@@ -105,7 +131,7 @@ export default function ApplicationFormPage({ mode }: { mode: 'create' | 'edit' 
     try {
       const payload: ApplicationInput = {
         branchId: form.branchId,
-        ageGroup: currentCode,
+        ageGroupId: form.ageGroupId,
         childName: form.childName.trim(),
         childAge: form.childAge,
         parentName: form.parentName.trim(),
@@ -128,9 +154,12 @@ export default function ApplicationFormPage({ mode }: { mode: 'create' | 'edit' 
     if (!id) return;
     if (!window.confirm('Удалить эту заявку?')) return;
     setSaving(true);
+    setError('');
     try {
       await applicationsApi.remove(Number(id));
       nav('/applications');
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Ошибка удаления');
     } finally {
       setSaving(false);
     }
@@ -145,7 +174,11 @@ export default function ApplicationFormPage({ mode }: { mode: 'create' | 'edit' 
           {mode === 'create' ? 'Новая заявка' : 'Редактирование'}
         </h2>
         {mode === 'edit' && (
-          <button type="button" onClick={handleDelete} className="flex items-center gap-1.5 rounded-full bg-rose-50 text-rose-600 px-3.5 py-2 text-xs font-bold hover:bg-rose-100 transition active:scale-95">
+          <button
+            type="button"
+            onClick={handleDelete}
+            className="flex items-center gap-1.5 rounded-full bg-rose-50 text-rose-600 px-3.5 py-2 text-xs font-bold hover:bg-rose-100 transition active:scale-95"
+          >
             <TrashIcon className="w-4 h-4" />Удалить
           </button>
         )}
@@ -159,9 +192,10 @@ export default function ApplicationFormPage({ mode }: { mode: 'create' | 'edit' 
             onChange={e => set('branchId', Number(e.target.value))}
             className="w-full rounded-full border-2 border-indigo-100 bg-white px-4 py-3 text-sm outline-none focus:border-indigo-600 transition"
           >
+            {branches.length === 0 && <option value={0}>Нет активных филиалов</option>}
             {branches.map(b => (
               <option key={b.id} value={b.id}>
-                {branchDisplayName(b.name)}
+                {b.name} ({b.code}){!b.isActive ? ' · выкл' : ''}
               </option>
             ))}
           </select>
@@ -182,20 +216,23 @@ export default function ApplicationFormPage({ mode }: { mode: 'create' | 'edit' 
           <div>
             <span className="block text-xs font-bold text-slate-500 mb-1.5 ml-1">Возрастная группа *</span>
             <select
-              value={form.ageGroupKey}
-              onChange={e => set('ageGroupKey', e.target.value as AgeGroupKey)}
+              value={form.ageGroupId}
+              onChange={e => set('ageGroupId', Number(e.target.value))}
               className="w-full rounded-full border-2 border-indigo-100 bg-white px-4 py-3 text-sm outline-none focus:border-indigo-600 transition"
             >
-              {AGE_GROUPS.map(g => (
-                <option key={g.key} value={g.key}>{g.label}</option>
+              {ageGroups.length === 0 && <option value={0}>Нет активных групп</option>}
+              {ageGroups.map(g => (
+                <option key={g.id} value={g.id}>
+                  {g.name} ({g.code}){!g.isActive ? ' · выкл' : ''}
+                </option>
               ))}
             </select>
           </div>
         </div>
 
-        {currentCode && (
+        {previewCode && (
           <div className="rounded-2xl bg-indigo-50 border border-indigo-100 px-4 py-2 text-xs text-indigo-700">
-            Код группы для базы: <b>{currentCode}</b>
+            Код группы: <b>{previewCode}</b>
           </div>
         )}
 
@@ -295,7 +332,3 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     </label>
   );
 }
-
-
-
-

@@ -1,11 +1,17 @@
-import type { Application, ApplicationFilters, ApplicationInput, ApplicationStatus, ApiBranch } from '../types/application';
-import { branchByName } from '../utils/constants';
+import type {
+  Application,
+  ApplicationFilters,
+  ApplicationInput,
+  ApplicationStatus,
+  ApiBranch,
+} from '../types/application';
+import { branchesApi } from './branches';
 import { request } from './client';
 
 function toApiBody(input: ApplicationInput) {
   return {
     branch_id: input.branchId,
-    age_group: input.ageGroup,
+    age_group_id: input.ageGroupId,
     child_name: input.childName,
     child_age: input.childAge,
     parent_name: input.parentName,
@@ -17,13 +23,14 @@ function toApiBody(input: ApplicationInput) {
 }
 
 export function mapApplication(raw: any): Application {
-  const info = branchByName(raw.branch_name || '');
   return {
     id: raw.id,
     branchId: raw.branch_id,
     branchName: raw.branch_name || '',
-    branchKey: info?.key,
-    branchShort: info?.short,
+    branchCode: raw.branch_code || '',
+    ageGroupId: raw.age_group_id ?? null,
+    ageGroupName: raw.age_group_name || '',
+    ageGroupCode: raw.age_group_code || '',
     ageGroup: raw.age_group || '',
     childName: raw.child_name || '',
     childAge: raw.child_age,
@@ -32,7 +39,11 @@ export function mapApplication(raw: any): Application {
     trialDate: raw.trial_date || null,
     comment: raw.comment || '',
     status: raw.status as ApplicationStatus,
+    sheetExportedAt: raw.sheet_exported_at ?? null,
+    isExportedToSheets: Boolean(raw.is_exported_to_sheets),
     createdById: raw.created_by_id ?? null,
+    createdByLogin: raw.created_by_login ?? null,
+    createdByName: raw.created_by_name ?? null,
     updatedById: raw.updated_by_id ?? null,
     createdAt: raw.created_at,
     updatedAt: raw.updated_at,
@@ -40,8 +51,13 @@ export function mapApplication(raw: any): Application {
 }
 
 export const applicationsApi = {
-  async list(_filters: ApplicationFilters = {}): Promise<Application[]> {
-    const data = await request<any>('/api/applications?limit=500&offset=0');
+  async list(filters: ApplicationFilters = {}): Promise<Application[]> {
+    const params = new URLSearchParams({ limit: '500', offset: '0' });
+    if (filters.branchId) params.set('branch', String(filters.branchId));
+    if (filters.ageGroupId) params.set('age_group', String(filters.ageGroupId));
+    if (filters.trialDate) params.set('trial_date', filters.trialDate);
+    if (filters.status) params.set('status', filters.status);
+    const data = await request<any>(`/api/applications?${params.toString()}`);
     const items = Array.isArray(data) ? data : (data.items || []);
     return items.map(mapApplication);
   },
@@ -66,13 +82,6 @@ export const applicationsApi = {
   },
 
   async listBranches(): Promise<ApiBranch[]> {
-    const data = await request<any[]>('/api/branches');
-    return data.map(b => ({
-      id: b.id,
-      name: b.name,
-      address: b.address,
-      phone: b.phone,
-      isActive: b.is_active !== false,
-    }));
+    return branchesApi.list();
   },
 };

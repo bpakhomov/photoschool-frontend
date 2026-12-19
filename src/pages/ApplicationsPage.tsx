@@ -1,19 +1,17 @@
 ﻿import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { applicationsApi } from '../api/applications';
+import { ageGroupsApi } from '../api/ageGroups';
 import { authApi } from '../api/auth';
+import { branchesApi } from '../api/branches';
 import { useAuth } from '../store/authStore';
-import type { Application, ApplicationFilters, ApiBranch } from '../types/application';
-import {
-  AGE_GROUPS,
-  STATUS_COLORS,
-  STATUS_LABELS,
-  ageGroupLabel,
-  branchShortByName,
-  branchDisplayName,
-  managerColor,
-  parseAgeGroupCode,
-} from '../utils/constants';
+import type {
+  ApiAgeGroup,
+  ApiBranch,
+  Application,
+  ApplicationFilters,
+} from '../types/application';
+import { STATUS_COLORS, STATUS_LABELS, managerColor } from '../utils/constants';
 import { exportApplicationsToExcel } from '../utils/excel';
 import { CalendarIcon, DownloadIcon, PhoneIcon, PlusIcon } from '../components/Icons';
 
@@ -21,17 +19,25 @@ export default function ApplicationsPage() {
   const user = useAuth(s => s.user);
   const [apps, setApps] = useState<Application[]>([]);
   const [branches, setBranches] = useState<ApiBranch[]>([]);
+  const [ageGroups, setAgeGroups] = useState<ApiAgeGroup[]>([]);
   const [managersMap, setManagersMap] = useState<Record<number, string>>({});
   const [filters, setFilters] = useState<ApplicationFilters>({});
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const load = () => {
     setLoading(true);
-    applicationsApi.list().then(setApps).finally(() => setLoading(false));
+    setError('');
+    applicationsApi
+      .list(filters)
+      .then(setApps)
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Ошибка загрузки заявок'))
+      .finally(() => setLoading(false));
   };
 
   useEffect(() => {
-    applicationsApi.listBranches().then(setBranches).catch(() => {});
+    branchesApi.list().then(setBranches).catch(() => {});
+    ageGroupsApi.list().then(setAgeGroups).catch(() => {});
     if (user?.role === 'master_manager') {
       authApi.listManagers().then(list => {
         const map: Record<number, string> = {};
@@ -39,17 +45,13 @@ export default function ApplicationsPage() {
         setManagersMap(map);
       }).catch(() => {});
     }
-    load();
   }, [user?.role]);
 
-  const visibleApps = apps.filter(a => {
-    if (filters.branchId && a.branchId !== filters.branchId) return false;
-    if (filters.ageGroupKey && parseAgeGroupCode(a.ageGroup) !== filters.ageGroupKey) return false;
-    if (filters.trialDate && (a.trialDate || '') !== filters.trialDate) return false;
-    return true;
-  });
+  useEffect(() => {
+    load();
+  }, [filters.branchId, filters.ageGroupId, filters.trialDate, filters.status]);
 
-  const hasActiveFilters = Boolean(filters.branchId || filters.ageGroupKey || filters.trialDate);
+  const hasActiveFilters = Boolean(filters.branchId || filters.ageGroupId || filters.trialDate);
 
   return (
     <div className="space-y-4">
@@ -57,12 +59,12 @@ export default function ApplicationsPage() {
         <div>
           <h2 className="text-xl font-extrabold text-slate-800">Заявки</h2>
           <p className="text-xs text-slate-500">
-            Найдено: <span className="font-bold text-indigo-600">{visibleApps.length}</span>
+            Найдено: <span className="font-bold text-indigo-600">{apps.length}</span>
           </p>
         </div>
-        {visibleApps.length > 0 && (
+        {apps.length > 0 && (
           <button
-            onClick={() => exportApplicationsToExcel(visibleApps)}
+            onClick={() => exportApplicationsToExcel(apps)}
             className="flex items-center gap-2 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white px-4 py-2.5 text-sm font-bold shadow-lg shadow-emerald-500/25 active:scale-95 transition"
           >
             <DownloadIcon className="w-4 h-4" />Excel
@@ -79,17 +81,23 @@ export default function ApplicationsPage() {
           >
             <option value="">Все филиалы</option>
             {branches.map(b => (
-              <option key={b.id} value={b.id}>{branchDisplayName(b.name)}</option>
+              <option key={b.id} value={b.id}>
+                {b.name} ({b.code}){!b.isActive ? ' · выкл' : ''}
+              </option>
             ))}
           </select>
 
           <select
-            value={filters.ageGroupKey || ''}
-            onChange={e => setFilters(f => ({ ...f, ageGroupKey: (e.target.value as any) || undefined }))}
+            value={filters.ageGroupId || ''}
+            onChange={e => setFilters(f => ({ ...f, ageGroupId: e.target.value ? Number(e.target.value) : undefined }))}
             className="rounded-full border-2 border-indigo-100 bg-white px-4 py-2.5 text-xs font-medium text-slate-700 outline-none focus:border-indigo-400"
           >
             <option value="">Все группы</option>
-            {AGE_GROUPS.map(g => <option key={g.key} value={g.key}>{g.short}</option>)}
+            {ageGroups.map(g => (
+              <option key={g.id} value={g.id}>
+                {g.name} ({g.code}){!g.isActive ? ' · выкл' : ''}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -116,9 +124,15 @@ export default function ApplicationsPage() {
         </div>
       </div>
 
+      {error && (
+        <div className="rounded-3xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold px-4 py-2.5 text-center">
+          {error}
+        </div>
+      )}
+
       {loading ? (
         <div className="text-center py-12 text-slate-400 font-medium">Загрузка заявок…</div>
-      ) : visibleApps.length === 0 ? (
+      ) : apps.length === 0 ? (
         <div className="bg-white/70 backdrop-blur rounded-3xl p-8 text-center border border-white shadow-sm space-y-4">
           <p className="font-bold text-slate-700">Заявок нет</p>
           <Link
@@ -130,15 +144,18 @@ export default function ApplicationsPage() {
         </div>
       ) : (
         <ul className="space-y-3">
-          {visibleApps.map(a => {
-            const color = managerColor(a.createdById);
-            const managerName = a.createdById ? (managersMap[a.createdById] || `#${a.createdById}`) : 'Система';
-            const groupKey = parseAgeGroupCode(a.ageGroup);
+          {apps.map(a => {
+            const color = managerColor(a.createdByLogin || a.createdByName || a.createdById);
+            const managerName =
+              a.createdByName ||
+              a.createdByLogin ||
+              (a.createdById ? (managersMap[a.createdById] || `#${a.createdById}`) : 'Система');
             return (
               <li key={a.id}>
                 <Link
                   to={`/applications/${a.id}/edit`}
-                  className={`block ${color.bg} rounded-3xl p-4 border-l-4 ${color.border} shadow-md shadow-indigo-500/5 hover:shadow-lg transition`}
+                  style={{ backgroundColor: color.bg, borderLeftColor: color.border }}
+                  className="block rounded-3xl p-4 border-l-4 shadow-md shadow-indigo-500/5 hover:shadow-lg transition"
                 >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div>
@@ -147,17 +164,28 @@ export default function ApplicationsPage() {
                       </div>
                       <div className="text-xs text-slate-500 mt-0.5">{a.parentName}</div>
                     </div>
-                    <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${STATUS_COLORS[a.status] || 'bg-slate-100 text-slate-700'}`}>
-                      {STATUS_LABELS[a.status] || a.status}
-                    </span>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${STATUS_COLORS[a.status] || 'bg-slate-100 text-slate-700'}`}>
+                        {STATUS_LABELS[a.status] || a.status}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          a.isExportedToSheets
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {a.isExportedToSheets ? 'В таблице' : 'Не выгружена'}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">
-                      {branchShortByName(a.branchName)}
+                      {a.branchName}
                     </span>
                     <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-sky-50 text-sky-700">
-                      {groupKey ? (a.ageGroup.includes('.') ? `${ageGroupLabel(groupKey)} · ${a.ageGroup}` : ageGroupLabel(groupKey)) : a.ageGroup}
+                      {a.ageGroupName ? `${a.ageGroupName}${a.ageGroup ? ` · ${a.ageGroup}` : ''}` : (a.ageGroup || '—')}
                     </span>
                     {a.trialDate && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 bg-white/70 px-2.5 py-1 rounded-full">
@@ -170,8 +198,11 @@ export default function ApplicationsPage() {
                   </div>
 
                   <div className="flex items-center justify-between mt-2.5">
-                    <span className={`inline-flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-1 rounded-full ${color.badge}`}>
-                      <span className={`w-2 h-2 rounded-full ${color.dot}`} />
+                    <span
+                      style={{ backgroundColor: color.badgeBg, color: color.text }}
+                      className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-1 rounded-full"
+                    >
+                      <span style={{ backgroundColor: color.dot }} className="w-2 h-2 rounded-full" />
                       Менеджер: {managerName}
                     </span>
                     <span className="text-[10px] text-slate-400">#{a.id}</span>
@@ -191,5 +222,3 @@ export default function ApplicationsPage() {
     </div>
   );
 }
-
-

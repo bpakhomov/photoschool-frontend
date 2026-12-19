@@ -3,6 +3,10 @@ import { authApi } from '../api/auth';
 import { useAuth } from '../store/authStore';
 import type { Role, User } from '../types/user';
 import { PlusIcon, TrashIcon, UserIcon, ShieldIcon } from '../components/Icons';
+import AdminBranchesTab from '../components/AdminBranchesTab';
+import AdminAgeGroupsTab from '../components/AdminAgeGroupsTab';
+
+type AdminTab = 'managers' | 'branches' | 'ageGroups';
 
 interface FormState {
   id?: number;
@@ -25,6 +29,7 @@ export default function AdminUsersPage() {
   const me = useAuth(s => s.user);
   const refreshMe = useAuth(s => s.refresh);
 
+  const [tab, setTab] = useState<AdminTab>('managers');
   const [managers, setManagers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
@@ -114,18 +119,48 @@ export default function AdminUsersPage() {
       <div className="flex items-center justify-between px-1">
         <div>
           <h2 className="text-xl font-extrabold text-[#1e2e6e]">Админка</h2>
-          <p className="text-xs text-slate-500">Учётные записи менеджеров</p>
+          <p className="text-xs text-slate-500">Управление менеджерами, филиалами и группами</p>
         </div>
-        <button
-          onClick={openCreate}
-          className="flex items-center gap-2 rounded-full bg-gradient-to-r from-[#1e2e6e] to-indigo-600 text-white px-4 py-2.5 text-sm font-bold shadow-lg shadow-indigo-900/25 active:scale-95 transition"
-        >
-          <PlusIcon className="w-4 h-4" />
-          Создать
-        </button>
+        {tab === 'managers' && (
+          <button
+            onClick={openCreate}
+            className="flex items-center gap-2 rounded-full bg-gradient-to-r from-[#1e2e6e] to-indigo-600 text-white px-4 py-2.5 text-sm font-bold shadow-lg shadow-indigo-900/25 active:scale-95 transition"
+          >
+            <PlusIcon className="w-4 h-4" />
+            Создать
+          </button>
+        )}
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-1.5 bg-white/80 backdrop-blur-md rounded-full p-1.5 border border-white shadow-sm">
+        {(
+          [
+            { key: 'managers', label: 'Менеджеры' },
+            { key: 'branches', label: 'Филиалы' },
+            { key: 'ageGroups', label: 'Группы' },
+          ] as { key: AdminTab; label: string }[]
+        ).map(t => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setTab(t.key)}
+            className={`rounded-full py-2 px-2 text-xs font-bold transition ${
+              tab === t.key
+                ? 'bg-gradient-to-r from-[#1e2e6e] to-indigo-600 text-white shadow'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'branches' && <AdminBranchesTab />}
+      {tab === 'ageGroups' && <AdminAgeGroupsTab />}
+
+      {tab === 'managers' && (
+        <>
+          <div className="grid grid-cols-3 gap-2">
         <Stat label="Всего" value={managers.length} color="bg-indigo-50 text-indigo-800" />
         <Stat label="Менеджеров" value={simpleManagers} color="bg-emerald-50 text-emerald-800" />
         <Stat label="Админов" value={masters} color="bg-amber-50 text-amber-800" />
@@ -297,6 +332,8 @@ export default function AdminUsersPage() {
             </div>
           </form>
         </div>
+      )}
+        </>
       )}
     </div>
   );
