@@ -1,37 +1,63 @@
-import type { AuthResponse, CreateUserInput, LoginInput, UpdateUserInput, User } from '../types/user';
-import { request, USE_MOCK } from './client';
-import { authMock } from './mock/authMock';
+import type { CreateUserInput, LoginInput, UpdateUserInput, User } from '../types/user';
+import { request, getTokens, setTokens, clearTokens, mapApiUser } from './client';
 
 export const authApi = {
-  async login(input: LoginInput): Promise<AuthResponse> {
-    if (USE_MOCK) return authMock.login(input);
-    const res = await request<AuthResponse>('/api/auth/login', { method: 'POST', body: input });
-    localStorage.setItem('token', res.token);
-    return res;
+  async login(input: LoginInput): Promise<{ user: User }> {
+    const data = await request<any>('/api/auth/login', {
+      method: 'POST',
+      body: { login: input.login, password: input.password },
+      auth: false,
+    });
+    setTokens({
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token,
+      accessExpiresAt: Date.now() + (data.expires_in ?? 900) * 1000,
+    });
+    const user = mapApiUser(data.user);
+    localStorage.setItem('user', JSON.stringify(user));
+    return { user };
   },
+
   async me(): Promise<User> {
-    if (USE_MOCK) return authMock.me();
-    return request<User>('/api/auth/me');
+    const data = await request<any>('/api/auth/me');
+    const user = mapApiUser(data);
+    localStorage.setItem('user', JSON.stringify(user));
+    return user;
   },
+
   async logout(): Promise<void> {
-    if (USE_MOCK) { authMock.logout(); return; }
-    try { await request<void>('/api/auth/logout', { method: 'POST' }); }
-    finally { localStorage.removeItem('token'); }
+    const t = getTokens();
+    try {
+      await request('/api/auth/logout', { method: 'POST', body: { refresh_token: t?.refreshToken } });
+    } catch {}
+    clearTokens();
+    localStorage.removeItem('user');
   },
-  async listUsers(): Promise<User[]> {
-    if (USE_MOCK) return authMock.listUsers();
-    return request<User[]>('/api/users');
+
+  async listManagers(): Promise<User[]> {
+    const data = await request<any[]>('/api/managers');
+    return data.map(mapApiUser);
   },
-  async createUser(input: CreateUserInput): Promise<User> {
-    if (USE_MOCK) return authMock.createUser(input);
-    return request<User>('/api/users', { method: 'POST', body: input });
+
+  async createManager(input: CreateUserInput): Promise<User> {
+    const data = await request<any>('/api/managers', {
+      method: 'POST',
+      body: { login: input.login, password: input.password, full_name: input.name, role: input.role },
+    });
+    return mapApiUser(data);
   },
-  async updateUser(id: string, input: UpdateUserInput): Promise<User> {
-    if (USE_MOCK) return authMock.updateUser(id, input);
-    return request<User>(`/api/users/${id}`, { method: 'PUT', body: input });
+
+  async updateManager(id: number, input: UpdateUserInput): Promise<User> {
+    const body: any = {};
+    if (input.name !== undefined) body.full_name = input.name;
+    if (input.password) body.password = input.password;
+    if (input.role !== undefined) body.role = input.role;
+    if (input.isActive !== undefined) body.is_active = input.isActive;
+    const data = await request<any>(`/api/managers/${id}`, { method: 'PUT', body });
+    return mapApiUser(data);
   },
-  async deleteUser(id: string): Promise<void> {
-    if (USE_MOCK) return authMock.deleteUser(id);
-    return request<void>(`/api/users/${id}`, { method: 'DELETE' });
+
+  async deleteManager(id: number): Promise<void> {
+    await request(`/api/managers/${id}`, { method: 'DELETE' });
   },
 };

@@ -1,12 +1,13 @@
-export type Role = 'admin' | 'manager';
+export type Role = 'manager' | 'master_manager' | 'user';
 
 export interface User {
-  id: string;
+  id: number;
   login: string;
   name: string;
   role: Role;
-  createdAt: string;
-  active?: boolean;
+  isActive: boolean;
+  maxLinked?: boolean;
+  createdAt?: string;
 }
 
 export interface LoginInput {
@@ -22,13 +23,8 @@ export interface CreateUserInput {
 }
 
 export interface UpdateUserInput {
-  login?: string;
   name?: string;
   password?: string;
   role?: Role;
-}
-
-export interface AuthResponse {
-  token: string;
-  user: User;
+  isActive?: boolean;
 }

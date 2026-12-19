@@ -9,7 +9,7 @@ export default function Layout() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
   const [helpOpen, setHelpOpen] = useState(false);
-  const isAdmin = user?.role === 'admin';
+  const isAdmin = user?.role === 'master_manager';
 
   return (
     <div className="flex flex-col min-h-screen pb-28">

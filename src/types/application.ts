@@ -1,34 +1,50 @@
-export type Branch = 'next' | 'rovesnik' | 'sparta' | 'volzhsky';
-export type AgeGroup = 'middle' | 'senior';
+import type { AgeGroupKey, BranchKey } from '../utils/constants';
+
+export type ApplicationStatus = 'new' | 'in_progress' | 'confirmed' | 'rejected' | 'completed';
 
 export interface Application {
-  id: string;
-  branch: Branch;
-  parentName: string;
-  parentPhone: string;
+  id: number;
+  branchId: number;
+  branchName: string;
+  branchKey?: BranchKey;
+  branchShort?: string;
+  ageGroup: string;
   childName: string;
   childAge: number;
-  ageGroup: AgeGroup;
-  trialDate: string;
-  comments: string;
+  parentName: string;
+  parentPhone: string;
+  trialDate: string | null;
+  comment: string;
+  status: ApplicationStatus;
+  createdById: number | null;
+  updatedById: number | null;
   createdAt: string;
-  createdBy: string;
-  updatedAt?: string;
+  updatedAt: string;
 }
 
 export interface ApplicationInput {
-  branch: Branch;
-  parentName: string;
-  parentPhone: string;
+  branchId: number;
+  ageGroup: string;
   childName: string;
   childAge: number;
-  ageGroup: AgeGroup;
-  trialDate: string;
-  comments: string;
+  parentName: string;
+  parentPhone: string;
+  trialDate: string | null;
+  comment: string;
+  status: ApplicationStatus;
 }
 
-export interface Filters {
-  branch?: Branch;
-  ageGroup?: AgeGroup;
+export interface ApplicationFilters {
+  branchId?: number;
+  ageGroupKey?: AgeGroupKey;
   trialDate?: string;
+  status?: ApplicationStatus;
+}
+
+export interface ApiBranch {
+  id: number;
+  name: string;
+  address?: string | null;
+  phone?: string | null;
+  isActive: boolean;
 }

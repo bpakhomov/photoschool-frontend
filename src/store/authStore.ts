@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { User } from '../types/user';
 import { authApi } from '../api/auth';
+import { clearTokens } from '../api/client';
 
 interface AuthState {
   user: User | null;
@@ -17,6 +18,7 @@ export const useAuth = create<AuthState>((set) => ({
   user: storedUser ? JSON.parse(storedUser) : null,
   loading: false,
   initialized: false,
+
   login: async (login, password) => {
     set({ loading: true });
     try {
@@ -27,14 +29,17 @@ export const useAuth = create<AuthState>((set) => ({
       set({ loading: false });
     }
   },
+
   logout: async () => {
     await authApi.logout();
+    clearTokens();
     localStorage.removeItem('user');
     set({ user: null });
   },
+
   refresh: async () => {
-    const token = localStorage.getItem('token');
-    if (!token) {
+    const hasTokens = Boolean(localStorage.getItem('photoschool_tokens_v2'));
+    if (!hasTokens) {
       localStorage.removeItem('user');
       set({ user: null, initialized: true });
       return;
@@ -44,7 +49,7 @@ export const useAuth = create<AuthState>((set) => ({
       localStorage.setItem('user', JSON.stringify(user));
       set({ user, initialized: true });
     } catch {
-      localStorage.removeItem('token');
+      clearTokens();
       localStorage.removeItem('user');
       set({ user: null, initialized: true });
     }
