@@ -1,6 +1,7 @@
 ﻿import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { applicationsApi } from '../api/applications';
+import { ApiError } from '../api/client';
 import { ageGroupsApi } from '../api/ageGroups';
 import { branchesApi } from '../api/branches';
 import type {
@@ -8,8 +9,9 @@ import type {
   ApiBranch,
   ApplicationInput,
   ApplicationStatus,
+  DuplicateCandidate,
 } from '../types/application';
-import { AGES } from '../utils/constants';
+import { AGES, STATUS_LABELS } from '../utils/constants';
 import { CalendarIcon, TrashIcon } from '../components/Icons';
 
 const emptyForm = {
@@ -45,6 +47,7 @@ export default function ApplicationFormPage({ mode }: { mode: 'create' | 'edit' 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [duplicates, setDuplicates] = useState<DuplicateCandidate[]>([]);
 
   useEffect(() => {
     const activeOnly = mode === 'create';
@@ -85,8 +88,10 @@ export default function ApplicationFormPage({ mode }: { mode: 'create' | 'edit' 
     }
   }, [mode, id]);
 
-  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
+  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => {
+    setDuplicates([]);
     setForm(f => ({ ...f, [k]: v }));
+  };
 
   const onAgeChange = (age: number) => {
     const matched = ageGroups.find(
@@ -122,11 +127,11 @@ export default function ApplicationFormPage({ mode }: { mode: 'create' | 'edit' 
     return null;
   };
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveApplication = async (allowDuplicate: boolean) => {
     const err = validate();
     if (err) { setError(err); return; }
     setError('');
+    setDuplicates([]);
     setSaving(true);
     try {
       const payload: ApplicationInput = {
@@ -139,15 +144,40 @@ export default function ApplicationFormPage({ mode }: { mode: 'create' | 'edit' 
         trialDate: form.trialDate || null,
         comment: form.comment,
         status: form.status,
+        allowDuplicate,
       };
       if (mode === 'create') await applicationsApi.create(payload);
       else if (id) await applicationsApi.update(Number(id), payload);
       nav('/applications');
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Ошибка сохранения');
+      if (
+        e instanceof ApiError &&
+        e.status === 409 &&
+        e.code === 'duplicate_application' &&
+        Array.isArray(e.details)
+      ) {
+        const items: DuplicateCandidate[] = e.details.map((raw: any) => ({
+          id: raw.id,
+          childName: raw.child_name || '',
+          childAge: raw.child_age,
+          parentPhone: raw.parent_phone || '',
+          branchName: raw.branch_name || '',
+          status: raw.status as ApplicationStatus,
+          trialDate: raw.trial_date ?? null,
+          createdAt: raw.created_at || '',
+        }));
+        setDuplicates(items);
+      } else {
+        setError(e instanceof Error ? e.message : 'Ошибка сохранения');
+      }
     } finally {
       setSaving(false);
     }
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveApplication(false);
   };
 
   const handleDelete = async () => {
@@ -305,6 +335,44 @@ export default function ApplicationFormPage({ mode }: { mode: 'create' | 'edit' 
           </select>
         </Field>
       </div>
+
+      {duplicates.length > 0 && (
+        <div className="rounded-3xl bg-amber-50 border border-amber-200 p-4 space-y-3">
+          <div className="text-xs font-extrabold text-amber-900">
+            Найдены похожие активные заявки в этом филиале:
+          </div>
+          <ul className="space-y-2">
+            {duplicates.map(d => (
+              <li key={d.id} className="bg-white/90 rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-bold text-slate-800 truncate">
+                    {d.childName}{d.childAge ? `, ${d.childAge} лет` : ''}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    #{d.id} · {STATUS_LABELS[d.status] || d.status}
+                    {d.parentPhone ? ` · ${d.parentPhone}` : ''}
+                    {d.trialDate ? ` · пробное ${d.trialDate}` : ''}
+                  </div>
+                </div>
+                <Link
+                  to={`/applications/${d.id}/edit`}
+                  className="shrink-0 rounded-full bg-indigo-50 text-indigo-700 px-3 py-1 text-[11px] font-bold hover:bg-indigo-100"
+                >
+                  Открыть
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => saveApplication(true)}
+            className="w-full rounded-full bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white py-2.5 text-xs font-bold transition active:scale-95"
+          >
+            {saving ? 'Создание…' : 'Всё равно создать заявку'}
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-3xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold px-4 py-2.5 text-center">

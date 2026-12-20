@@ -2,15 +2,24 @@ import * as XLSX from 'xlsx';
 import type { Application } from '../types/application';
 import { STATUS_LABELS } from './constants';
 
+const FORMULA_PREFIXES = ['=', '+', '-', '@', '\t', '\r'];
+
+function sanitizeExcelCell(value: string): string {
+  if (FORMULA_PREFIXES.some(prefix => value.startsWith(prefix))) {
+    return `'${value}`;
+  }
+  return value;
+}
+
 export function exportApplicationsToExcel(apps: Application[], filename = 'zayavki.xlsx') {
   const rows = apps.map(a => ({
-    'Комментарии': a.comment,
-    'Филиал': a.branchCode ? `${a.branchName} (${a.branchCode})` : a.branchName,
-    'Возрастная группа': a.ageGroup || a.ageGroupName,
-    'Имя ребенка': a.childName,
+    'Комментарии': sanitizeExcelCell(a.comment),
+    'Филиал': sanitizeExcelCell(a.branchCode ? `${a.branchName} (${a.branchCode})` : a.branchName),
+    'Возрастная группа': sanitizeExcelCell(a.ageGroup || a.ageGroupName),
+    'Имя ребенка': sanitizeExcelCell(a.childName),
     'Возраст ученика': a.childAge,
-    'Имя родителя': a.parentName,
-    'Телефон родителя': a.parentPhone,
+    'Имя родителя': sanitizeExcelCell(a.parentName),
+    'Телефон родителя': sanitizeExcelCell(a.parentPhone),
     'Желаемая дата пробного занятия': a.trialDate || '',
     'Статус': STATUS_LABELS[a.status] || a.status,
     'Google Sheets': a.isExportedToSheets ? 'Выгружена' : 'Не выгружена',

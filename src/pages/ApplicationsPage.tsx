@@ -15,6 +15,27 @@ import { STATUS_COLORS, STATUS_LABELS, managerColor } from '../utils/constants';
 import { exportApplicationsToExcel } from '../utils/excel';
 import { CalendarIcon, DownloadIcon, PhoneIcon, PlusIcon } from '../components/Icons';
 
+const dateTimeFormatter = new Intl.DateTimeFormat('ru-RU', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+function formatDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return dateTimeFormatter.format(date);
+}
+
+function wasUpdated(createdAt: string, updatedAt: string): boolean {
+  const created = new Date(createdAt).getTime();
+  const updated = new Date(updatedAt).getTime();
+  if (Number.isNaN(created) || Number.isNaN(updated)) return false;
+  return Math.abs(updated - created) > 1000;
+}
+
 export default function ApplicationsPage() {
   const user = useAuth(s => s.user);
   const [apps, setApps] = useState<Application[]>([]);
@@ -23,6 +44,7 @@ export default function ApplicationsPage() {
   const [managersMap, setManagersMap] = useState<Record<number, string>>({});
   const [filters, setFilters] = useState<ApplicationFilters>({});
   const [loading, setLoading] = useState(true);
+  const [exportingId, setExportingId] = useState<number | null>(null);
   const [error, setError] = useState('');
 
   const load = () => {
@@ -49,9 +71,39 @@ export default function ApplicationsPage() {
 
   useEffect(() => {
     load();
-  }, [filters.branchId, filters.ageGroupId, filters.trialDate, filters.status]);
+  }, [
+    filters.branchId,
+    filters.ageGroupId,
+    filters.trialFrom,
+    filters.trialTo,
+    filters.createdFrom,
+    filters.createdTo,
+    filters.status,
+  ]);
 
-  const hasActiveFilters = Boolean(filters.branchId || filters.ageGroupId || filters.trialDate);
+  const hasActiveFilters = Boolean(
+    filters.branchId ||
+      filters.ageGroupId ||
+      filters.trialFrom ||
+      filters.trialTo ||
+      filters.createdFrom ||
+      filters.createdTo,
+  );
+
+  const handleExportToSheets = async (e: React.MouseEvent, id: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setExportingId(id);
+    setError('');
+    try {
+      const updated = await applicationsApi.exportToSheets(id);
+      setApps(prev => prev.map(item => (item.id === id ? updated : item)));
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Ошибка выгрузки в Google Sheets');
+    } finally {
+      setExportingId(null);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -101,27 +153,56 @@ export default function ApplicationsPage() {
           </select>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-indigo-400">
-              <CalendarIcon className="w-4 h-4" />
-            </span>
+        <div className="space-y-1.5">
+          <div className="text-[10px] font-bold text-slate-500 ml-2 flex items-center gap-1">
+            <CalendarIcon className="w-3 h-3 text-indigo-400" />
+            Дата пробного (от — до)
+          </div>
+          <div className="grid grid-cols-2 gap-2">
             <input
               type="date"
-              value={filters.trialDate || ''}
-              onChange={e => setFilters(f => ({ ...f, trialDate: e.target.value || undefined }))}
-              className="w-full rounded-full border-2 border-indigo-100 bg-white pl-10 pr-3 py-2.5 text-xs font-medium text-slate-700 outline-none focus:border-indigo-400"
+              value={filters.trialFrom || ''}
+              onChange={e => setFilters(f => ({ ...f, trialFrom: e.target.value || undefined }))}
+              className="w-full rounded-full border-2 border-indigo-100 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-indigo-400"
+            />
+            <input
+              type="date"
+              value={filters.trialTo || ''}
+              onChange={e => setFilters(f => ({ ...f, trialTo: e.target.value || undefined }))}
+              className="w-full rounded-full border-2 border-indigo-100 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-indigo-400"
             />
           </div>
-          {hasActiveFilters && (
-            <button
-              onClick={() => setFilters({})}
-              className="rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 px-4 py-2.5 text-xs font-bold transition active:scale-95"
-            >
-              Сброс
-            </button>
-          )}
         </div>
+
+        <div className="space-y-1.5">
+          <div className="text-[10px] font-bold text-slate-500 ml-2 flex items-center gap-1">
+            <CalendarIcon className="w-3 h-3 text-emerald-500" />
+            Дата создания (от — до)
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="date"
+              value={filters.createdFrom || ''}
+              onChange={e => setFilters(f => ({ ...f, createdFrom: e.target.value || undefined }))}
+              className="w-full rounded-full border-2 border-indigo-100 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-indigo-400"
+            />
+            <input
+              type="date"
+              value={filters.createdTo || ''}
+              onChange={e => setFilters(f => ({ ...f, createdTo: e.target.value || undefined }))}
+              className="w-full rounded-full border-2 border-indigo-100 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-indigo-400"
+            />
+          </div>
+        </div>
+
+        {hasActiveFilters && (
+          <button
+            onClick={() => setFilters({})}
+            className="w-full rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 px-4 py-2 text-xs font-bold transition active:scale-95"
+          >
+            Сбросить фильтры
+          </button>
+        )}
       </div>
 
       {error && (
@@ -197,7 +278,7 @@ export default function ApplicationsPage() {
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between mt-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mt-2.5">
                     <span
                       style={{ backgroundColor: color.badgeBg, color: color.text }}
                       className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-1 rounded-full"
@@ -205,7 +286,26 @@ export default function ApplicationsPage() {
                       <span style={{ backgroundColor: color.dot }} className="w-2 h-2 rounded-full" />
                       Менеджер: {managerName}
                     </span>
-                    <span className="text-[10px] text-slate-400">#{a.id}</span>
+                    <div className="flex items-center gap-2">
+                      {!a.isExportedToSheets && (
+                        <button
+                          type="button"
+                          disabled={exportingId === a.id}
+                          onClick={e => handleExportToSheets(e, a.id)}
+                          className="rounded-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10px] font-bold px-3 py-1 transition active:scale-95"
+                        >
+                          {exportingId === a.id ? 'Выгрузка…' : 'Выгрузить'}
+                        </button>
+                      )}
+                      <span className="text-[10px] text-slate-400">#{a.id}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-2 text-[10px] text-slate-500">
+                    <span>Создана: {formatDateTime(a.createdAt)}</span>
+                    {wasUpdated(a.createdAt, a.updatedAt) && (
+                      <span>Обновлена: {formatDateTime(a.updatedAt)}</span>
+                    )}
                   </div>
 
                   {a.comment && (

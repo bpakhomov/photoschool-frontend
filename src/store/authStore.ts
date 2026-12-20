@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { User } from '../types/user';
 import { authApi } from '../api/auth';
-import { clearTokens } from '../api/client';
+import { clearTokens, refreshAccessToken } from '../api/client';
 
 interface AuthState {
   user: User | null;
@@ -12,10 +12,18 @@ interface AuthState {
   refresh: () => Promise<void>;
 }
 
-const storedUser = localStorage.getItem('user');
+function loadStoredUser(): User | null {
+  try {
+    const raw = localStorage.getItem('user');
+    return raw ? (JSON.parse(raw) as User) : null;
+  } catch {
+    localStorage.removeItem('user');
+    return null;
+  }
+}
 
 export const useAuth = create<AuthState>((set) => ({
-  user: storedUser ? JSON.parse(storedUser) : null,
+  user: loadStoredUser(),
   loading: false,
   initialized: false,
 
@@ -38,8 +46,9 @@ export const useAuth = create<AuthState>((set) => ({
   },
 
   refresh: async () => {
-    const hasTokens = Boolean(localStorage.getItem('photoschool_tokens_v2'));
-    if (!hasTokens) {
+    const token = await refreshAccessToken();
+    if (!token) {
+      clearTokens();
       localStorage.removeItem('user');
       set({ user: null, initialized: true });
       return;

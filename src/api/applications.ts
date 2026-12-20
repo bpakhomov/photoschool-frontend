@@ -8,7 +8,7 @@ import type {
 import { branchesApi } from './branches';
 import { request } from './client';
 
-function toApiBody(input: ApplicationInput) {
+function toApiBody(input: ApplicationInput, includeAllowDuplicate = false) {
   return {
     branch_id: input.branchId,
     age_group_id: input.ageGroupId,
@@ -19,6 +19,7 @@ function toApiBody(input: ApplicationInput) {
     trial_date: input.trialDate || null,
     comment: input.comment,
     status: input.status,
+    ...(includeAllowDuplicate ? { allow_duplicate: Boolean(input.allowDuplicate) } : {}),
   };
 }
 
@@ -55,7 +56,10 @@ export const applicationsApi = {
     const params = new URLSearchParams({ limit: '500', offset: '0' });
     if (filters.branchId) params.set('branch', String(filters.branchId));
     if (filters.ageGroupId) params.set('age_group', String(filters.ageGroupId));
-    if (filters.trialDate) params.set('trial_date', filters.trialDate);
+    if (filters.trialFrom) params.set('trial_from', filters.trialFrom);
+    if (filters.trialTo) params.set('trial_to', filters.trialTo);
+    if (filters.createdFrom) params.set('created_from', filters.createdFrom);
+    if (filters.createdTo) params.set('created_to', filters.createdTo);
     if (filters.status) params.set('status', filters.status);
     const data = await request<any>(`/api/applications?${params.toString()}`);
     const items = Array.isArray(data) ? data : (data.items || []);
@@ -68,7 +72,7 @@ export const applicationsApi = {
   },
 
   async create(input: ApplicationInput): Promise<Application> {
-    const data = await request<any>('/api/applications', { method: 'POST', body: toApiBody(input) });
+    const data = await request<any>('/api/applications', { method: 'POST', body: toApiBody(input, true) });
     return mapApplication(data);
   },
 
@@ -79,6 +83,11 @@ export const applicationsApi = {
 
   async remove(id: number): Promise<void> {
     await request(`/api/applications/${id}`, { method: 'DELETE' });
+  },
+
+  async exportToSheets(id: number): Promise<Application> {
+    const data = await request<any>(`/api/applications/${id}/export-sheets`, { method: 'POST' });
+    return mapApplication(data);
   },
 
   async listBranches(): Promise<ApiBranch[]> {

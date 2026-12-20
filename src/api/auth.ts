@@ -1,5 +1,5 @@
 import type { CreateUserInput, LoginInput, UpdateUserInput, User } from '../types/user';
-import { request, getTokens, setTokens, clearTokens, mapApiUser } from './client';
+import { request, setAccessToken, clearTokens, mapApiUser } from './client';
 
 export const authApi = {
   async login(input: LoginInput): Promise<{ user: User }> {
@@ -8,11 +8,7 @@ export const authApi = {
       body: { login: input.login, password: input.password },
       auth: false,
     });
-    setTokens({
-      accessToken: data.access_token,
-      refreshToken: data.refresh_token,
-      accessExpiresAt: Date.now() + (data.expires_in ?? 900) * 1000,
-    });
+    setAccessToken(data.access_token);
     const user = mapApiUser(data.user);
     localStorage.setItem('user', JSON.stringify(user));
     return { user };
@@ -26,9 +22,8 @@ export const authApi = {
   },
 
   async logout(): Promise<void> {
-    const t = getTokens();
     try {
-      await request('/api/auth/logout', { method: 'POST', body: { refresh_token: t?.refreshToken } });
+      await request('/api/auth/logout', { method: 'POST', body: {} });
     } catch {}
     clearTokens();
     localStorage.removeItem('user');
@@ -59,5 +54,35 @@ export const authApi = {
 
   async deleteManager(id: number): Promise<void> {
     await request(`/api/managers/${id}`, { method: 'DELETE' });
+  },
+
+  async createOwnMaxLinkToken(): Promise<{ code: string; deepLinkPayload: string; expiresAt: string }> {
+    const data = await request<any>('/api/managers/me/max-link-token', { method: 'POST' });
+    return {
+      code: data.code,
+      deepLinkPayload: data.deep_link_payload,
+      expiresAt: data.expires_at,
+    };
+  },
+
+  async unlinkOwnMax(): Promise<User> {
+    const data = await request<any>('/api/managers/me/max-link', { method: 'DELETE' });
+    const user = mapApiUser(data);
+    localStorage.setItem('user', JSON.stringify(user));
+    return user;
+  },
+
+  async createManagerMaxLinkToken(id: number): Promise<{ code: string; deepLinkPayload: string; expiresAt: string }> {
+    const data = await request<any>(`/api/managers/${id}/max-link-token`, { method: 'POST' });
+    return {
+      code: data.code,
+      deepLinkPayload: data.deep_link_payload,
+      expiresAt: data.expires_at,
+    };
+  },
+
+  async unlinkManagerMax(id: number): Promise<User> {
+    const data = await request<any>(`/api/managers/${id}/max-link`, { method: 'DELETE' });
+    return mapApiUser(data);
   },
 };

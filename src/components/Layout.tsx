@@ -4,11 +4,13 @@ import { useAuth } from '../store/authStore';
 import { ListIcon, PlusIcon, LogoutIcon, ShieldIcon } from './Icons';
 import HelpModal from './HelpModal';
 import LogoImage from './LogoImage';
+import MaxLinkModal from './MaxLinkModal';
 
 export default function Layout() {
-  const { user, logout } = useAuth();
+  const { user, logout, refresh } = useAuth();
   const nav = useNavigate();
   const [helpOpen, setHelpOpen] = useState(false);
+  const [maxOpen, setMaxOpen] = useState(false);
   const isAdmin = user?.role === 'master_manager';
 
   return (
@@ -26,6 +28,17 @@ export default function Layout() {
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <div className="sm:hidden text-[11px] font-bold text-slate-700 max-w-[70px] truncate">{user?.name}</div>
+            <button
+              onClick={() => setMaxOpen(true)}
+              className={`rounded-full px-2.5 py-1.5 text-[11px] font-bold transition active:scale-95 ${
+                user?.maxLinked
+                  ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                  : 'bg-sky-50 text-sky-700 hover:bg-sky-100'
+              }`}
+              title="Привязка MAX-бота"
+            >
+              MAX
+            </button>
             <button onClick={() => setHelpOpen(true)} className="w-9 h-9 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-sm transition active:scale-95" title="Инструкция">?</button>
             <button onClick={async () => { await logout(); nav('/login'); }} className="flex items-center gap-1.5 rounded-full bg-slate-100 hover:bg-rose-50 hover:text-rose-600 text-slate-600 px-3 py-1.5 text-xs font-semibold transition active:scale-95">
               <LogoutIcon className="w-4 h-4" />
@@ -56,6 +69,15 @@ export default function Layout() {
       </nav>
 
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} userName={user?.name} />
+      {user && (
+        <MaxLinkModal
+          open={maxOpen}
+          onClose={() => setMaxOpen(false)}
+          target={user}
+          isSelf
+          onUpdated={refresh}
+        />
+      )}
     </div>
   );
 }

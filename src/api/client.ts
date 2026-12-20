@@ -3,26 +3,19 @@ import type { User } from '../types/user';
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
 export const USE_MOCK = false;
 
-const TOKENS_KEY = 'photoschool_tokens_v2';
+let accessToken: string | null = null;
 
-export interface StoredTokens {
-  accessToken: string;
-  refreshToken: string;
-  accessExpiresAt: number;
+export function getAccessToken(): string | null {
+  return accessToken;
 }
 
-export function getTokens(): StoredTokens | null {
-  try { return JSON.parse(localStorage.getItem(TOKENS_KEY) || 'null') as StoredTokens | null; }
-  catch { return null; }
-}
-
-export function setTokens(t: StoredTokens): void {
-  localStorage.setItem(TOKENS_KEY, JSON.stringify(t));
-  localStorage.removeItem('token');
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
 }
 
 export function clearTokens(): void {
-  localStorage.removeItem(TOKENS_KEY);
+  accessToken = null;
+  localStorage.removeItem('photoschool_tokens_v2');
   localStorage.removeItem('token');
 }
 
@@ -46,32 +39,42 @@ export function refreshAccessToken(): Promise<string | null> {
 }
 
 async function doRefresh(): Promise<string | null> {
-  const t = getTokens();
-  if (!t?.refreshToken) return null;
   try {
     const r = await fetch(`${BASE_URL}/api/auth/refresh`, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: t.refreshToken }),
+      body: JSON.stringify({}),
     });
     if (!r.ok) throw new Error('refresh failed');
     const data = await r.json();
-    setTokens({
-      accessToken: data.access_token,
-      refreshToken: data.refresh_token,
-      accessExpiresAt: Date.now() + (data.expires_in ?? 900) * 1000,
-    });
+    if (!data.access_token) throw new Error('missing access token');
+    setAccessToken(data.access_token);
     if (data.user) {
       const user = mapApiUser(data.user);
       localStorage.setItem('user', JSON.stringify(user));
       window.dispatchEvent(new CustomEvent('auth:refreshed', { detail: user }));
     }
-    return data.access_token;
+    return data.access_token as string;
   } catch {
     clearTokens();
     localStorage.removeItem('user');
     window.dispatchEvent(new Event('auth:logout'));
     return null;
+  }
+}
+
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  details?: unknown;
+
+  constructor(message: string, status: number, code?: string, details?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
   }
 }
 
@@ -86,6 +89,7 @@ async function rawFetch(path: string, options: RequestOptions, token: string | n
   const { method = 'GET', body, headers = {} } = options;
   return fetch(`${BASE_URL}${path}`, {
     method,
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -97,7 +101,11 @@ async function rawFetch(path: string, options: RequestOptions, token: string | n
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { auth = true } = options;
-  let res = await rawFetch(path, options, auth ? getTokens()?.accessToken ?? null : null);
+  let token = auth ? accessToken : null;
+  if (auth && !token) {
+    token = await refreshAccessToken();
+  }
+  let res = await rawFetch(path, options, token);
 
   if (res.status === 401 && auth) {
     const newAccess = await refreshAccessToken();
@@ -113,14 +121,23 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   if (!res.ok) {
     let message = `HTTP ${res.status}`;
+    let code: string | undefined;
+    let details: unknown;
     try {
       const err = await res.json();
-      message = err.detail || err.message || err.error || JSON.stringify(err);
+      if (err && typeof err === 'object' && 'error' in err && err.error && typeof err.error === 'object') {
+        const inner = err.error as { code?: string; message?: string; details?: unknown };
+        code = inner.code;
+        details = inner.details;
+        message = inner.message || message;
+      } else {
+        message = err.detail || err.message || err.error || JSON.stringify(err);
+      }
     } catch {
       const text = await res.text().catch(() => '');
       if (text) message = text;
     }
-    throw new Error(message);
+    throw new ApiError(message, res.status, code, details);
   }
 
   if (res.status === 204) return undefined as T;

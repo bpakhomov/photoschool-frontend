@@ -5,6 +5,7 @@ import type { Role, User } from '../types/user';
 import { PlusIcon, TrashIcon, UserIcon, ShieldIcon } from '../components/Icons';
 import AdminBranchesTab from '../components/AdminBranchesTab';
 import AdminAgeGroupsTab from '../components/AdminAgeGroupsTab';
+import MaxLinkModal from '../components/MaxLinkModal';
 
 type AdminTab = 'managers' | 'branches' | 'ageGroups';
 
@@ -37,6 +38,7 @@ export default function AdminUsersPage() {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
+  const [maxTarget, setMaxTarget] = useState<User | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -189,11 +191,18 @@ export default function AdminUsersPage() {
                     <div className="text-xs text-slate-500 font-mono truncate">{m.login}</div>
                   </div>
                 </div>
-                <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
-                  m.role === 'master_manager' ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-800'
-                }`}>
-                  {m.role === 'master_manager' ? 'АДМИН' : 'МЕНЕДЖЕР'}
-                </span>
+                <div className="flex flex-col items-end gap-1 shrink-0">
+                  <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                    m.role === 'master_manager' ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-800'
+                  }`}>
+                    {m.role === 'master_manager' ? 'АДМИН' : 'МЕНЕДЖЕР'}
+                  </span>
+                  <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
+                    m.maxLinked ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                  }`}>
+                    {m.maxLinked ? 'MAX ✓' : 'MAX —'}
+                  </span>
+                </div>
               </div>
               <div className="flex gap-2 mt-3">
                 <button
@@ -201,6 +210,12 @@ export default function AdminUsersPage() {
                   className="flex-1 rounded-full bg-indigo-50 text-indigo-800 py-2 text-xs font-bold hover:bg-indigo-100 active:scale-95 transition"
                 >
                   Изменить
+                </button>
+                <button
+                  onClick={() => setMaxTarget(m)}
+                  className="flex-1 rounded-full bg-sky-50 text-sky-700 py-2 text-xs font-bold hover:bg-sky-100 active:scale-95 transition"
+                >
+                  Код MAX
                 </button>
                 {m.id !== me?.id && (
                   <button
@@ -221,6 +236,19 @@ export default function AdminUsersPage() {
         <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-30 rounded-full bg-emerald-600 text-white text-xs font-bold px-4 py-2.5 shadow-lg">
           {toast}
         </div>
+      )}
+
+      {maxTarget && (
+        <MaxLinkModal
+          open
+          onClose={() => setMaxTarget(null)}
+          target={maxTarget}
+          isSelf={maxTarget.id === me?.id}
+          onUpdated={async () => {
+            load();
+            if (maxTarget.id === me?.id) await refreshMe();
+          }}
+        />
       )}
 
       {formOpen && (

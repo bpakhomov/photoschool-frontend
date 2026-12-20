@@ -36,12 +36,27 @@ export interface ApplicationInput {
   trialDate: string | null;
   comment: string;
   status: ApplicationStatus;
+  allowDuplicate?: boolean;
+}
+
+export interface DuplicateCandidate {
+  id: number;
+  childName: string;
+  childAge?: number;
+  parentPhone: string;
+  branchName: string;
+  status: ApplicationStatus;
+  trialDate: string | null;
+  createdAt: string;
 }
 
 export interface ApplicationFilters {
   branchId?: number;
   ageGroupId?: number;
-  trialDate?: string;
+  trialFrom?: string;
+  trialTo?: string;
+  createdFrom?: string;
+  createdTo?: string;
   status?: ApplicationStatus;
 }
 
